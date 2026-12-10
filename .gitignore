@@ -1,0 +1,10 @@
+logs/
+*.pid
+target/
+data/
+node_modules/
+dist/
+.angular/
+.idea/
+.vscode/
+*.log

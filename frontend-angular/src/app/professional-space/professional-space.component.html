@@ -1,0 +1,64 @@
+<div class="page-heading">
+  <h1>Espace praticien</h1>
+  <p>Consultez votre agenda et gérez vos créneaux de disponibilité.</p>
+</div>
+
+<div class="alert success" *ngIf="message">{{ message }}</div>
+<div class="alert error" *ngIf="erreur">{{ erreur }}</div>
+
+<div class="card profile-card" *ngIf="profil">
+  <h2>Bonjour Dr {{ profil.prenom }} {{ profil.nom }}</h2>
+  <p class="muted">{{ profil.specialite }} · {{ profil.site }}</p>
+</div>
+
+<div class="card">
+  <h3>Ajouter une disponibilité</h3>
+  <form (ngSubmit)="ajouterCreneau()">
+    <div class="row">
+      <div class="form-group">
+        <label for="dispo-date">Date</label>
+        <input id="dispo-date" name="date" type="date" [(ngModel)]="nouveauCreneau.date" required />
+      </div>
+      <div class="form-group">
+        <label for="dispo-heure">Heure</label>
+        <input id="dispo-heure" name="heure" type="time" [(ngModel)]="nouveauCreneau.heure" required />
+      </div>
+      <div class="form-group">
+        <button type="submit" [disabled]="!nouveauCreneau.date || !nouveauCreneau.heure">Ajouter le créneau</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Mes rendez-vous</h3>
+  <table>
+    <thead><tr><th>N°</th><th>Patient</th><th>Date</th><th>Heure</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr *ngFor="let r of rendezVous">
+        <td>{{ r.id }}</td>
+        <td>{{ r.patientPrenom }} {{ r.patientNom }}</td>
+        <td>{{ r.date }}</td>
+        <td>{{ r.heure | slice:0:5 }}</td>
+        <td><span class="badge" [class.ok]="r.statut === 'CONFIRME'" [class.ko]="r.statut === 'ANNULE'">{{ r.statut }}</span></td>
+      </tr>
+      <tr *ngIf="rendezVous.length === 0"><td colspan="5" class="muted">Aucun rendez-vous à afficher.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>Mes créneaux</h3>
+  <table>
+    <thead><tr><th>N°</th><th>Date</th><th>Heure</th><th>Disponibilité</th></tr></thead>
+    <tbody>
+      <tr *ngFor="let d of disponibilites">
+        <td>{{ d.creneauId }}</td>
+        <td>{{ d.date }}</td>
+        <td>{{ d.heure | slice:0:5 }}</td>
+        <td><span class="badge" [class.ok]="d.disponible" [class.warn]="!d.disponible">{{ d.disponible ? 'Libre' : 'Réservé' }}</span></td>
+      </tr>
+      <tr *ngIf="disponibilites.length === 0"><td colspan="4" class="muted">Aucun créneau défini.</td></tr>
+    </tbody>
+  </table>
+</div>

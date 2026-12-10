@@ -1,0 +1,39 @@
+# Infrastructure du TP SantéPlus : MySQL (une base logique par service) + RabbitMQ.
+# Les microservices Spring Boot et le front Angular se lancent à part (voir README).
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: santeplus-mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_USER: santeplus
+      MYSQL_PASSWORD: santeplus
+    ports:
+      - "3307:3306"     # 3307 côté PC : le 3306 est souvent pris par un MySQL local
+    volumes:
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - santeplus-mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -proot --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: santeplus-rabbitmq
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # interface de gestion : http://localhost:15672 (guest / guest)
+    volumes:
+      - santeplus-rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  santeplus-mysqldata:
+  santeplus-rabbitdata:

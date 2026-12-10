@@ -1,0 +1,46 @@
+<div class="page-heading">
+  <h1>Mon profil</h1>
+  <p>Informations de votre compte SantéPlus.</p>
+</div>
+
+<div class="alert error" *ngIf="erreur">{{ erreur }}</div>
+<div class="card" *ngIf="chargement"><p class="muted">Chargement du profil…</p></div>
+
+<ng-container *ngIf="auth.session as session">
+  <div class="card" *ngIf="!chargement">
+    <h2>Compte de connexion</h2>
+    <dl class="profile-details">
+      <div><dt>Identifiant</dt><dd>{{ session.username }}</dd></div>
+      <div>
+        <dt>Type de compte</dt>
+        <dd>{{ session.role === 'SECRETARIAT' ? 'Secrétariat' : session.role === 'PRATICIEN' ? 'Praticien' : 'Patient' }}</dd>
+      </div>
+      <div *ngIf="session.patientId"><dt>Numéro patient</dt><dd>{{ session.patientId }}</dd></div>
+      <div *ngIf="session.praticienId"><dt>Numéro praticien</dt><dd>{{ session.praticienId }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="card" *ngIf="patient">
+    <h2>Informations patient</h2>
+    <dl class="profile-details">
+      <div><dt>Nom</dt><dd>{{ patient.prenom }} {{ patient.nom }}</dd></div>
+      <div><dt>Date de naissance</dt><dd>{{ patient.dateNaissance }}</dd></div>
+      <div><dt>Téléphone</dt><dd>{{ patient.telephone }}</dd></div>
+      <div><dt>Courriel</dt><dd>{{ patient.email }}</dd></div>
+      <div><dt>Statut</dt><dd><span class="badge" [class.ok]="patient.statut === 'ACTIF'" [class.ko]="patient.statut === 'INACTIF'">{{ patient.statut }}</span></dd></div>
+    </dl>
+  </div>
+
+  <div class="card" *ngIf="praticien">
+    <h2>Informations praticien</h2>
+    <dl class="profile-details">
+      <div><dt>Nom</dt><dd>{{ praticien.prenom }} {{ praticien.nom }}</dd></div>
+      <div><dt>Spécialité</dt><dd>{{ praticien.specialite }}</dd></div>
+      <div><dt>Site</dt><dd>{{ praticien.site }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="card" *ngIf="session.role === 'SECRETARIAT' && !erreur">
+    <p class="muted">Le compte secrétariat est un compte de démonstration configuré pour le projet.</p>
+  </div>
+</ng-container>

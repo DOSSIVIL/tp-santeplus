@@ -1,0 +1,15 @@
+<header class="topbar">
+  <div class="brand">Santé<span>Plus</span> <small>votre espace santé</small></div>
+  <div class="user" *ngIf="auth.session as s">
+    <span class="badge">{{ s.role === 'SECRETARIAT' ? 'Secrétariat' : s.role === 'PRATICIEN' ? 'Praticien' : 'Patient' }}</span>
+    <span>{{ s.username }}</span>
+    <a class="topbar-link" routerLink="/profil">Mon profil</a>
+    <a *ngIf="s.role === 'PATIENT'" class="topbar-link" routerLink="/patient">Mon espace</a>
+    <a *ngIf="s.role === 'PRATICIEN'" class="topbar-link" routerLink="/praticien">Mon espace</a>
+    <a *ngIf="s.role === 'SECRETARIAT'" class="topbar-link" routerLink="/secretariat">Gestion</a>
+    <button class="secondary" (click)="deconnexion()">Se déconnecter</button>
+  </div>
+</header>
+<main>
+  <router-outlet></router-outlet>
+</main>

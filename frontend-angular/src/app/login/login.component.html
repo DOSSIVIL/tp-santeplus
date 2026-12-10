@@ -1,0 +1,33 @@
+<div class="card login-card">
+  <h2>Bienvenue</h2>
+  <p class="login-intro">Connectez-vous à votre espace SantéPlus.</p>
+  <div class="alert error" *ngIf="erreur">{{ erreur }}</div>
+  <form (ngSubmit)="connecter()">
+    <div class="form-group">
+      <label for="role">Type de compte</label>
+      <select id="role" name="role" [(ngModel)]="role">
+        <option value="PATIENT">Patient</option>
+        <option value="PRATICIEN">Praticien</option>
+        <option value="SECRETARIAT">Secrétariat</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="username">Identifiant</label>
+      <input id="username" name="username" [(ngModel)]="username" autocomplete="username" required />
+    </div>
+    <div class="form-group">
+      <label for="password">Mot de passe</label>
+      <input id="password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+    </div>
+    <button type="submit" [disabled]="chargement || !username || !password">
+      {{ chargement ? 'Connexion…' : 'Se connecter' }}
+    </button>
+  </form>
+  <div class="login-divider"></div>
+  <p class="hint">Accès de démonstration · données fictives</p>
+  <div class="demo">
+    <button class="secondary small" type="button" (click)="remplir('secretariat', 'secret123', 'SECRETARIAT')">Secrétariat</button>
+    <button class="secondary small" type="button" (click)="remplir('patient1', 'patient123', 'PATIENT')">Patient 1 (Alice Martin)</button>
+    <button class="secondary small" type="button" (click)="remplir('patient2', 'patient123', 'PATIENT')">Patient 2 (Bruno Lefevre)</button>
+  </div>
+</div>

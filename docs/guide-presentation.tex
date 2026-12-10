@@ -1,0 +1,659 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{microtype}
+\usetikzlibrary{arrows.meta,positioning}
+
+\definecolor{bleu}{HTML}{143747}
+\definecolor{turquoise}{HTML}{087F82}
+\definecolor{gris}{HTML}{F3F7F8}
+\definecolor{gristexte}{HTML}{526875}
+\definecolor{vert}{HTML}{24744D}
+\definecolor{rouge}{HTML}{A53D46}
+\definecolor{codefond}{HTML}{F4F7F8}
+
+\hypersetup{
+
+  linkcolor=bleu,
+  urlcolor=turquoise,
+  pdftitle={Guide de présentation -- SantéPlus},
+  pdfauthor={Équipe SantéPlus}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\textcolor{bleu}{SantéPlus -- Architecture microservices}}
+\rhead{\textcolor{gristexte}{Guide oral}}
+\cfoot{\thepage}
+
+\setlist[itemize]{leftmargin=1.5em,itemsep=3pt,topsep=4pt}
+\setlist[enumerate]{leftmargin=1.7em,itemsep=4pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.2}
+\newcommand{\fichier}[1]{\path{#1}}
+\newcommand{\endpoint}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\statut}[1]{\textcolor{turquoise}{\textbf{#1}}}
+\newcommand{\alerte}[1]{\par\smallskip\noindent\colorbox{gris}{\parbox{\dimexpr\linewidth-2\fboxsep}{#1}}\par\smallskip}
+
+\lstdefinestyle{terminal}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codefond},
+  frame=single,
+  rulecolor=\color{black!12},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=5pt,
+  xrightmargin=5pt,
+  aboveskip=6pt,
+  belowskip=8pt
+}
+\lstset{style=terminal}
+
+\title{\vspace{-1.2cm}\textcolor{bleu}{\Huge SantéPlus}\\[4pt]
+  \Large Guide de présentation\\
+  \large Architecture de microservices pour la gestion des rendez-vous médicaux}
+\author{Support oral fondé sur l'implémentation du projet}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\color{gristexte}
+\textit{Document de répétition : il décrit l'architecture, les appels entre services,
+les fichiers concernés et un déroulement démontrable. Les données utilisées sont fictives.}
+\end{center}
+
+\tableofcontents
+\newpage
+
+\section{Ouverture : présenter le besoin}
+
+\subsection*{Proposition d'introduction}
+\begin{quote}
+« SantéPlus est une application de gestion administrative des rendez-vous médicaux.
+Le besoin du TP est de remplacer progressivement une application monolithique par
+des services indépendants : patients, praticiens et créneaux, rendez-vous,
+notifications et tableau de bord. Notre démonstration met l'accent sur une règle
+critique : un créneau ne peut être confirmé que pour un seul patient, même si deux
+instances du service de réservation reçoivent des demandes simultanées. »
+\end{quote}
+
+\subsection{Objectifs du TP et réponse apportée}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{.31\linewidth} X}
+\toprule
+\textbf{Objectif du sujet} & \textbf{Réponse dans SantéPlus}\\
+\midrule
+Séparer les domaines métier & Services Patients, Praticiens, Rendez-vous,
+Notifications et Composite.\\
+Posséder les données par service & Bases logiques MySQL distinctes :
+\texttt{patient\_db}, \texttt{praticien\_db}, \texttt{rdv\_db} et
+\texttt{notification\_db}.\\
+Découvrir et router les services & Eureka pour l'annuaire ; la passerelle
+Spring Cloud Gateway MVC distribue les requêtes.\\
+Gérer une réservation concurrente & Contrainte unique en base sur
+\texttt{creneau\_actif\_id}, partagée par toutes les instances Rendez-vous.\\
+Découpler les notifications & Événements de réservation publiés sur RabbitMQ,
+puis traités par Notifications.\\
+Fournir les espaces métier & Une interface Angular pour le patient, le praticien et le secrétariat ;
+toutes les requêtes passent par la passerelle.\\
+Créer des comptes métier & Le secrétariat définit l'identifiant et le mot de passe lors
+de la création d'un patient ou d'un praticien ; le mot de passe est stocké haché par le
+service propriétaire.\\
+\bottomrule
+\end{tabularx}
+
+\section{Architecture générale}
+
+\subsection{Schéma à commenter}
+\begin{center}
+\begin{tikzpicture}[
+  service/.style={draw=bleu!35,fill=white,rounded corners=3pt,
+    text width=2.75cm,minimum height=0.82cm,align=center,font=\small},
+  infra/.style={service,fill=gris},
+  datastore/.style={draw=turquoise!55,fill=turquoise!7,rounded corners=3pt,
+    text width=2.65cm,minimum height=0.68cm,align=center,font=\footnotesize},
+  fleche/.style={-{Stealth[length=2mm]},thick,draw=turquoise},
+  decouverte/.style={-{Stealth[length=2mm]},dashed,thick,draw=gristexte},
+  evenement/.style={-{Stealth[length=2mm]},thick,draw=rouge}
+]
+  \node[infra] (front) at (0,0) {Front Angular\\Patient / Praticien / Secrétariat};
+  \node[infra] (gateway) at (4.4,0) {API Gateway\\JWT, autorisations, quotas};
+  \node[infra] (eureka) at (8.8,0) {Eureka\\Registre des services};
+
+  \node[service] (patient) at (0,-2.0) {Patients\\fiches administratives};
+  \node[service] (praticien) at (3.65,-2.0) {Praticiens\\catalogue et créneaux};
+  \node[service] (rdv) at (7.3,-2.0) {Rendez-vous\\réservation et historique};
+  \node[service] (composite) at (10.95,-2.0) {Composite\\API tableau de bord};
+
+  \node[datastore] (dbpatient) at (0,-3.3) {MySQL : \texttt{patient\_db}};
+  \node[datastore] (dbpraticien) at (3.65,-3.3) {MySQL : \texttt{praticien\_db}};
+  \node[datastore] (dbrdv) at (7.3,-3.3) {MySQL : \texttt{rdv\_db}};
+
+  \node[infra] (rabbit) at (4.6,-5.0) {RabbitMQ\\échange et file durables};
+  \node[service] (notif) at (8.1,-5.0) {Notifications\\courriel simulé et push};
+  \node[datastore] (dbnotif) at (8.1,-6.2) {MySQL : \texttt{notification\_db}};
+  \node[infra] (fcm) at (11.8,-5.0) {Firebase Cloud\\Messaging (FCM)};
+
+  \draw[fleche] (front) -- node[above,font=\scriptsize]{HTTP} (gateway);
+  \draw[decouverte] (gateway) -- node[above,font=\scriptsize]{résolution des noms} (eureka);
+  \draw[decouverte] (gateway.south) -- ++(0,-0.45) -| (patient.north);
+  \draw[decouverte] (gateway.south) -- ++(0,-0.55) -| (praticien.north);
+  \draw[decouverte] (gateway.south) -- ++(0,-0.65) -| (rdv.north);
+  \draw[decouverte] (gateway.south) -- ++(0,-0.75) -| (composite.north);
+
+  \draw[fleche] (patient) -- (dbpatient);
+  \draw[fleche] (praticien) -- (dbpraticien);
+  \draw[fleche] (rdv) -- (dbrdv);
+  \draw[fleche] (notif) -- (dbnotif);
+
+  \draw[fleche] (rdv.west) -- ++(-0.3,0) |- node[pos=.72,left,font=\scriptsize]{REST : patient/créneau} (patient.east);
+  \draw[fleche] (composite.west) -- ++(-0.28,0) |- node[pos=.73,right,font=\scriptsize]{REST : agrégation} (rdv.east);
+  \draw[event] (rdv.south west) -- ++(-0.4,-0.45) -| node[pos=.55,below,font=\scriptsize]{événement après commit} (rabbit.north);
+  \draw[event] (rabbit.east) -- node[above,font=\scriptsize]{AMQP / JSON} (notif.west);
+  \draw[fleche] (notif.east) -- node[above,font=\scriptsize]{push test} (fcm.west);
+\end{tikzpicture}
+\end{center}
+
+\alerte{\textbf{Commentaire à dire :} « Le front ne connaît qu'une seule adresse,
+\texttt{localhost:8080}. La passerelle consulte les noms enregistrés dans Eureka
+et route vers le service correspondant. Les appels métiers restent REST pour les
+réponses immédiates ; les notifications sont asynchrones via RabbitMQ. Chaque
+service qui persiste des données possède sa base logique. »}
+
+\subsection{Qui possède quoi ?}
+\begin{longtable}{>{\raggedright\arraybackslash}p{.20\linewidth}
+                  >{\raggedright\arraybackslash}p{.39\linewidth}
+                  >{\raggedright\arraybackslash}p{.31\linewidth}}
+\toprule
+\textbf{Service} & \textbf{Responsabilité} & \textbf{Données / port local}\\
+\midrule
+\endhead
+Discovery / Eureka & Registre des instances Spring Cloud. & Pas de base métier ; 8761.\\
+Gateway & Point d'entrée, routage, authentification, autorisation, CORS et limite de débit. & Pas de base métier ; 8080.\\
+Patients & Création, consultation et mise à jour des fiches, activation/désactivation et authentification des comptes patients. & Fiche et hash BCrypt dans \texttt{patient\_db} ; 8081.\\
+Praticiens & Fiches praticiens, authentification, consultation de l'agenda et gestion des créneaux propres. & Fiche et hash BCrypt dans \texttt{praticien\_db} ; 8082.\\
+Rendez-vous & Réservation, annulation et historique ; seule autorité sur l'état de réservation. & \texttt{rdv\_db} ; 8083.\\
+Notifications & Consommation des événements, journalisation, courriel simulé et push FCM. & \texttt{notification\_db} ; 8084.\\
+Composite & Agrégation REST pour tableau de bord, historique et disponibilités. & Service sans base métier dédiée ; 8085.\\
+Angular & Interface patient et secrétariat. & Port de développement 4200.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Technologies et infrastructure}
+\begin{itemize}
+  \item Java 17, Maven, Spring Boot et Spring Cloud pour les services.
+  \item Spring Cloud Netflix Eureka Server pour le registre ; clients Eureka pour les services.
+  \item Spring Cloud Gateway Server MVC comme passerelle API.
+  \item MySQL 8.4 pour les données persistantes ; RabbitMQ 3.13 pour les événements.
+  \item Angular 16 pour l'interface web ; Firebase Admin SDK uniquement lorsque le push réel est activé.
+  \item L'infrastructure locale est déclarée dans \fichier{docker-compose.yml} ;
+  les quatre bases logiques sont créées par \fichier{docker/mysql/init.sql}.
+\end{itemize}
+
+\section{Communication : qui appelle qui ?}
+
+\subsection{Appels synchrones REST}
+\begin{longtable}{>{\raggedright\arraybackslash}p{.19\linewidth}
+                  >{\raggedright\arraybackslash}p{.33\linewidth}
+                  >{\raggedright\arraybackslash}p{.39\linewidth}}
+\toprule
+\textbf{Émetteur} & \textbf{Destination / appel} & \textbf{Fichier qui effectue l'appel}\\
+\midrule
+\endhead
+Angular & Appelle \endpoint{http://localhost:8080/...} pour patients, praticiens, rendez-vous, disponibilités, dashboard et notifications. & \fichier{frontend-angular/src/app/services/api.service.ts}.\\
+Gateway & Route les API métier avec \texttt{lb("nom-service")} ; authentifie aussi les comptes créés en interrogeant le service choisi par rôle via Eureka. & \fichier{gateway-service/src/main/java/com/unitech/gateway\_service/config/GatewayRoutesConfig.java}, \fichier{.../security/AuthController.java} et \fichier{.../config/AuthClientConfig.java}.\\
+Rendez-vous & \endpoint{GET http://patient-service/patients/\{id\}} ; valide existence et statut du patient. & \fichier{rdv-service/src/main/java/com/unitech/rdv\_service/client/PatientClient.java}, appelé par \fichier{.../service/RendezVousService.java}.\\
+Rendez-vous & \endpoint{GET http://praticien-service/creneaux/\{id\}} ; vérifie l'existence du créneau et récupère date, heure et praticien. & \fichier{rdv-service/src/main/java/com/unitech/rdv\_service/client/PraticienClient.java}, appelé par \fichier{.../service/RendezVousService.java}.\\
+Composite & Interroge Patients, Rendez-vous et Praticiens pour construire le tableau de bord, l'historique et les disponibilités. & \fichier{composite-service/src/main/java/com/unitech/composite\_service/service/DashboardService.java} et les trois clients sous \fichier{.../client/}.\\
+\bottomrule
+\end{longtable}
+
+\textbf{Pourquoi les noms \texttt{patient-service} et \texttt{rdv-service} ?}
+Les clients REST sont annotés avec \texttt{@LoadBalanced} et configurés dans
+\fichier{rdv-service/src/main/java/com/unitech/rdv\_service/config/RestClientConfig.java}
+et \fichier{composite-service/src/main/java/com/unitech/composite\_service/config/RestClientConfig.java}.
+Spring résout le nom logique via Eureka et peut choisir une instance disponible.
+Pour une connexion dynamique, \fichier{AuthController.java} appelle
+\endpoint{POST http://patient-service/internal/authenticate} ou
+\endpoint{POST http://praticien-service/internal/authenticate} avec un
+\texttt{RestTemplate} équilibré. Les contrôleurs \fichier{InternalAuthController.java}
+et les méthodes \texttt{authentifier} dans
+\fichier{patient-service/src/main/java/com/unitech/patient\_service/service/PatientService.java}
+et \fichier{praticien-service/src/main/java/com/unitech/praticien\_service/service/PraticienService.java}
+vérifient BCrypt et renvoient l'identité nécessaire à l'émission du JWT, sans renvoyer le mot de passe. Ces chemins
+\texttt{/internal/**} ne sont pas publiés par les routes de la passerelle.
+
+\subsection{Événements asynchrones RabbitMQ}
+\begin{enumerate}
+  \item Après l'écriture d'une confirmation ou d'une annulation, \fichier{RendezVousWriter.java}
+  publie un événement applicatif.
+  \item \fichier{RendezVousEventPublisher.java} l'envoie \textbf{après le commit}
+  transactionnel, sur l'échange topic durable \texttt{rendezvous.events}.
+  Le message est JSON et persistant.
+  \item Les clés de routage sont \texttt{rendezvous.confirme} et
+  \texttt{rendezvous.annule}. Elles correspondent aux types
+  \texttt{RendezVousConfirme} et \texttt{RendezVousAnnule}.
+  \item La file durable \texttt{notifications.rendezvous.queue} reçoit le motif
+  \texttt{rendezvous.*}. Elle est reliée à la file morte
+  \texttt{notifications.rendezvous.dlq} pour les messages rejetés.
+  \item \fichier{RendezVousEventConsumer.java} consomme la file ;
+  \fichier{NotificationService.java} enregistre l'événement, simule le courriel,
+  puis simule ou tente le push.
+\end{enumerate}
+
+\begin{center}
+\begin{tabularx}{.94\linewidth}{>{\raggedright\arraybackslash}p{.24\linewidth} X}
+\toprule
+\textbf{Champ d'événement} & \textbf{Utilité}\\
+\midrule
+\texttt{eventId} & UUID unique ; clé d'idempotence de la notification.\\
+\texttt{type}, \texttt{creeLe} & Type d'événement et date de création.\\
+\texttt{rendezVousId}, \texttt{creneauId} & Références métier.\\
+\texttt{patientId}, nom, prénom, courriel & Identification du destinataire et contenu du courriel.\\
+\texttt{praticienId}, \texttt{praticienNom}, date, heure & Contexte lisible du rendez-vous.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Gestion des pannes}
+\begin{itemize}
+  \item \textbf{Réservation :} les services Patients et Praticiens sont requis pour valider la demande ;
+  une indisponibilité REST empêche de réserver et est convertie en erreur de service indisponible.
+  \item \textbf{Tableau de bord :} Patients et Rendez-vous sont indispensables. Les détails de
+  Praticiens sont facultatifs ; si ce service est indisponible, le composite renvoie le tableau
+  avec un avertissement.
+  \item \textbf{Consommateur arrêté :} si RabbitMQ reste en marche, les messages restent dans la file
+  durable et le consommateur les traite à son redémarrage.
+  \item \textbf{FCM en erreur :} l'échec du push est journalisé avec le statut \texttt{ECHEC} et ne
+  bloque pas le courriel.
+\end{itemize}
+
+\alerte{\textbf{Limite à présenter honnêtement :} la publication RabbitMQ se fait après commit,
+mais le producteur intercepte une erreur AMQP et la journalise. Si RabbitMQ est indisponible
+exactement au moment de publier, le rendez-vous reste enregistré mais l'événement peut être perdu.
+Une \emph{transactional outbox} serait une amélioration pour garantir la publication. La file durable
+protège le scénario où le consommateur est arrêté, pas la perte lors d'une publication qui échoue.}
+
+\section{Le parcours d'une réservation, étape par étape}
+
+\subsection{Ce qui se passe du clic jusqu'au résultat}
+\begin{enumerate}
+  \item Le patient ou le secrétariat choisit un patient et un créneau dans Angular.
+  \item Le composant appelle \fichier{ApiService.reserver()} dans
+  \fichier{frontend-angular/src/app/services/api.service.ts} ; l'intercepteur
+  \fichier{frontend-angular/src/app/services/auth.interceptor.ts} ajoute le jeton JWT.
+  \item La passerelle reçoit \endpoint{POST /rendez-vous}. \fichier{JwtAuthFilter.java}
+  vérifie le jeton, et \fichier{AccessPolicy.java} applique les permissions du rôle.
+  \fichier{RateLimitFilter.java} applique aussi le quota sur cette route.
+  \item \fichier{GatewayRoutesConfig.java} route vers \texttt{rdv-service} via Eureka.
+  La passerelle transmet l'identité vérifiée dans des en-têtes \texttt{X-User-*} ;
+  les valeurs fournies directement par le client sont remplacées.
+  \item \fichier{RendezVousController.java} reçoit le DTO
+  \texttt{ReservationRequest} et appelle \fichier{RendezVousService.reserver()}.
+  \item Le service vérifie que le patient connecté ne réserve pas pour un autre patient ;
+  il interroge ensuite Patients, vérifie le statut \texttt{ACTIF}, puis demande à Praticiens
+  les détails du créneau.
+  \item Le service effectue un contrôle rapide pour voir si le créneau est déjà occupé.
+  Ce contrôle améliore le cas courant, mais ne suffit pas à lui seul pour deux requêtes simultanées.
+  \item \fichier{RendezVousWriter.java} crée le rendez-vous dans une transaction.
+  La base impose l'unicité sur \texttt{creneau\_actif\_id}. Une collision est convertie
+  en réponse HTTP 409.
+  \item Après le commit, le producteur publie \texttt{RendezVousConfirme}. Le consommateur
+  Notifications enregistre le journal, simule le courriel et pousse une notification de test.
+\end{enumerate}
+
+\subsection{La règle de concurrence : pourquoi elle tient sur plusieurs instances}
+Dans \fichier{rdv-service/src/main/java/com/unitech/rdv\_service/model/RendezVous.java},
+la propriété \texttt{creneauActifId} porte une contrainte \texttt{UNIQUE} en base.
+À la confirmation, cette colonne vaut l'identifiant du créneau. À l'annulation, elle est
+mise à \texttt{NULL}, ce qui libère le créneau tout en conservant la ligne historique.
+
+\begin{itemize}
+  \item Deux instances peuvent toutes les deux faire le contrôle préalable avant que l'autre
+  n'ait inséré la réservation.
+  \item Mais les deux instances écrivent dans la même base \texttt{rdv\_db} : une seule insertion
+  peut satisfaire la contrainte unique.
+  \item L'instance qui perd la course intercepte la violation d'intégrité (ou un conflit de
+  concurrence MySQL) et retourne HTTP 409.
+  \item La garantie est donc assurée par le stockage partagé, pas par un verrou local en mémoire
+  qui ne serait visible que par une instance.
+\end{itemize}
+
+\section{Contrats HTTP utiles à présenter}
+
+\subsection{Authentification et règles d'accès}
+\begin{longtable}{>{\raggedright\arraybackslash}p{.25\linewidth}
+                  >{\raggedright\arraybackslash}p{.37\linewidth}
+                  >{\raggedright\arraybackslash}p{.26\linewidth}}
+\toprule
+\textbf{Requête} & \textbf{Entrée / sortie attendue} & \textbf{Codes clés}\\
+\midrule
+\endhead
+\endpoint{POST /auth/login} & Corps JSON \texttt{\{"username":"patient1","password":"patient123","role":"PATIENT"\}} ; retourne un JWT, le rôle et l'identifiant patient ou praticien. & 200 ; 401 si identifiants invalides, 503 si le service d'authentification est indisponible.\\
+\endpoint{GET /dashboard/1} & En-tête \texttt{Authorization: Bearer <JWT>} ; tableau de bord du patient. & 200 ; 401/403.\\
+\endpoint{POST /rendez-vous} & Corps JSON \texttt{\{"patientId":1,"creneauId":1\}} ; réponse créée. & 201 ; 403, 404, 409, 422, 429 ou 503.\\
+\endpoint{POST /rendez-vous/10/annulation} & Annule le rendez-vous 10. & 200 ; 403, 404, 409.\\
+\endpoint{GET /dashboard/1/historique?du=...&au=...&statut=ANNULE} & Historique filtré par période et statut. & 200 ; 400 si dates/statut invalides.\\
+\endpoint{GET /notifications} & Journal destiné au secrétariat. & 200 ; patient interdit (403).\\
+\bottomrule
+\end{longtable}
+
+\textbf{Politique :} le secrétariat a accès aux routes de gestion. Le patient peut lire
+sa fiche, ses rendez-vous, son historique et son tableau de bord, consulter le catalogue
+et réserver/annuler. Le praticien peut consulter son profil, ses créneaux, ses disponibilités
+et ses rendez-vous, puis ajouter ses propres créneaux ; il ne peut pas réserver ni consulter
+l'agenda d'un confrère. La passerelle transmet l'identifiant tiré du JWT et le service
+Rendez-vous revérifie le propriétaire du rendez-vous. Les notifications sont réservées au secrétariat.
+
+\subsection{Autres routes à connaître}
+\begin{itemize}
+  \item \textbf{Patients} (\fichier{patient-service/src/main/java/com/unitech/patient\_service/controller/PatientController.java}) :
+  \endpoint{GET/POST /patients}, \endpoint{GET/PUT /patients/\{id\}},
+  \endpoint{PATCH /patients/\{id\}/statut}. À la création, le corps inclut
+  \texttt{username} et \texttt{password}.
+  \item \textbf{Praticiens} (\fichier{praticien-service/src/main/java/com/unitech/praticien\_service/controller/PraticienController.java}) :
+  \endpoint{GET/POST /praticiens}, \endpoint{GET/PUT /praticiens/\{id\}},
+  \endpoint{POST /praticiens/\{id\}/creneaux},
+  \endpoint{GET /praticiens/\{id\}/creneaux}, \endpoint{GET /creneaux},
+  \endpoint{GET /creneaux/\{id\}}. À la création du praticien, le corps inclut aussi
+  \texttt{username} et \texttt{password}.
+  \item \textbf{Rendez-vous} (\fichier{rdv-service/src/main/java/com/unitech/rdv\_service/controller/RendezVousController.java}) :
+  \endpoint{POST /rendez-vous}, \endpoint{POST /rendez-vous/\{id\}/annulation},
+  \endpoint{GET /rendez-vous} avec filtres \texttt{patientId}, \texttt{statut}, \texttt{du}, \texttt{au},
+  \endpoint{GET /rendez-vous/praticien/\{praticienId\}} (agenda personnel),
+  \endpoint{GET /rendez-vous/\{id\}}, \endpoint{GET /rendez-vous/creneaux-occupes}.
+  \item \textbf{Composite} (\fichier{composite-service/src/main/java/com/unitech/composite\_service/controller/DashboardController.java}) :
+  \endpoint{GET /dashboard/\{patientId\}},
+  \endpoint{GET /dashboard/\{patientId\}/historique},
+  \endpoint{GET /disponibilites?praticienId=...}.
+  \item \textbf{Notifications} :
+  \endpoint{GET /notifications}, avec filtre facultatif \texttt{rendezVousId}.
+\end{itemize}
+
+\section{Les scénarios de démonstration}
+
+\subsection{Préparer la pile}
+Depuis la racine du dépôt, démarrer l'infrastructure, puis chaque service dans un terminal
+distinct. Attendre Eureka avant les autres services.
+\begin{enumerate}
+  \item Infrastructure : \texttt{docker compose up -d}
+  \item Eureka : \texttt{cd discovery-service \&\& mvn spring-boot:run}
+  \item Services métier : \texttt{patient-service}, \texttt{praticien-service},
+  \texttt{rdv-service}, \texttt{notification-service}, puis \texttt{composite-service},
+  chacun avec \texttt{mvn spring-boot:run}.
+  \item Passerelle : \texttt{cd gateway-service \&\& mvn spring-boot:run}.
+  \item Interface : \texttt{cd frontend-angular \&\& npm install \&\& npm start}.
+\end{enumerate}
+
+Vérifier le registre à \url{http://localhost:8761}, le front à
+\url{http://localhost:4200}, la passerelle sur le port 8080, et RabbitMQ à
+\url{http://localhost:15672} (\texttt{guest/guest} en local).
+
+\subsection{Scénario préalable -- Créer les comptes patient et praticien}
+\textbf{But à dire :} « Le secrétariat crée la fiche métier et les informations de connexion
+dans la même opération. Les identifiants sont ensuite vérifiés par le service qui possède
+le compte ; l'interface ne stocke ni ne renvoie le hash du mot de passe. »
+\begin{enumerate}
+  \item Se connecter au rôle Secrétariat, ouvrir l'onglet Patients et créer une fiche avec
+  un identifiant (3 à 40 caractères, lettres/chiffres/point/tiret) et un mot de passe
+  (8 à 72 caractères).
+  \item Se déconnecter, choisir le rôle Patient et se connecter avec le nouvel identifiant.
+  Ouvrir \emph{Mon profil} pour voir les informations de la fiche et le portail patient.
+  \item Se reconnecter en Secrétariat, ouvrir Praticiens et créer un praticien avec spécialité,
+  site, identifiant et mot de passe.
+  \item Se connecter avec le rôle Praticien, puis vérifier le profil, l'agenda et la liste des
+  créneaux. Ajouter une disponibilité et confirmer qu'elle apparaît comme libre.
+  \item Réserver ce créneau avec un compte patient. Dans l'espace praticien, actualiser l'agenda :
+  le nouveau rendez-vous doit apparaître, sans exposer l'adresse de courriel du patient.
+\end{enumerate}
+\alerte{\textbf{À noter :} les comptes Alice et Bruno existants restent des comptes de démonstration
+configurés dans la passerelle. Les nouveaux comptes créés par le secrétariat sont stockés dans leur
+service métier avec BCrypt. Le choix du rôle sur l'écran de connexion permet au Gateway de contacter
+le bon service d'authentification via Eureka.}
+
+\subsection{Scénario A -- Réserver puis consulter}
+\textbf{But à dire :} « Je montre le parcours synchrone de réservation, puis l'agrégation du
+tableau de bord et le traitement asynchrone de la notification. »
+
+\begin{enumerate}
+  \item Se connecter en patient avec \texttt{patient1 / patient123}.
+  \item Choisir un créneau libre et réserver dans l'espace patient.
+  \item Observer le message de confirmation dans l'interface.
+  \item Ouvrir le tableau de bord : le rendez-vous apparaît, accompagné du praticien.
+  \item Se connecter au secrétariat et ouvrir l'onglet Notifications.
+  \item Vérifier le journal et les logs de Notifications :
+  \texttt{[COURRIEL SIMULÉ]} et \texttt{[PUSH FCM SIMULÉ]} si le mode réel n'est pas configuré.
+\end{enumerate}
+
+Pour rejouer en HTTP, obtenir d'abord le jeton :
+\begin{lstlisting}[language=bash]
+curl -s -X POST http://localhost:8080/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"patient1","password":"patient123","role":"PATIENT"}'
+\end{lstlisting}
+Puis utiliser le champ \texttt{token} renvoyé :
+\begin{lstlisting}[language=bash]
+curl -i -X POST http://localhost:8080/rendez-vous \
+  -H 'Authorization: Bearer <JETON_PATIENT1>' \
+  -H 'Content-Type: application/json' \
+  -d '{"patientId":1,"creneauId":1}'
+
+curl -i http://localhost:8080/dashboard/1 \
+  -H 'Authorization: Bearer <JETON_PATIENT1>'
+\end{lstlisting}
+Le jeu initial contient deux patients, deux praticiens et trois créneaux. Les dates de
+créneaux sont calculées à partir du jour de démarrage ; vérifier qu'un créneau est libre avant
+de choisir son identifiant.
+
+\subsection{Scénario B -- Conflit, annulation, nouvelle réservation}
+\textbf{But à dire :} « Les deux demandes se disputent le même créneau. La base tranche de façon
+atomique : une seule obtient 201, l'autre reçoit 409. L'annulation libère ensuite le créneau. »
+
+\begin{enumerate}
+  \item Utiliser deux sessions/terminaux : \texttt{patient1} et \texttt{patient2}.
+  \item Envoyer quasiment au même moment deux requêtes \texttt{POST /rendez-vous} avec le même
+  \texttt{creneauId}, mais avec \texttt{patientId} 1 et 2.
+  \item Résultat attendu : une réponse \texttt{201 Created}, une réponse
+  \texttt{409 Conflict}. Ne pas annoncer laquelle gagne : cela dépend de la course.
+  \item Annuler l'identifiant du rendez-vous confirmé avec le jeton de son propriétaire :
+  \texttt{POST /rendez-vous/\{id\}/annulation}.
+  \item Refaire une réservation du créneau libéré : elle doit réussir avec 201.
+\end{enumerate}
+
+Appel d'annulation :
+\begin{lstlisting}[language=bash]
+curl -i -X POST http://localhost:8080/rendez-vous/<ID>/annulation \
+  -H 'Authorization: Bearer <JETON_DU_PATIENT_PROPRIETAIRE>'
+\end{lstlisting}
+
+\textbf{Démonstration multi-instance :} lancer une seconde instance du module
+\texttt{rdv-service} avec \texttt{SERVER\_PORT=8093}. Elle s'enregistre dans Eureka,
+et les requêtes peuvent être distribuées entre les deux instances. La contrainte unique dans
+\texttt{rdv\_db}, et non une variable locale au processus, garantit toujours le résultat.
+
+\subsection{Scénario C -- Arrêter le consommateur Notifications}
+\textbf{But à dire :} « RabbitMQ découple le service qui confirme le rendez-vous du service qui
+envoie la notification. L'arrêt du consommateur ne bloque donc pas la réservation. »
+\begin{enumerate}
+  \item Arrêter seulement \texttt{notification-service} avec \texttt{Ctrl+C}.
+  \item Garder RabbitMQ en marche et confirmer un rendez-vous : la réponse de réservation doit
+  toujours être \texttt{201}.
+  \item Dans l'interface RabbitMQ, ouvrir \emph{Queues} puis
+  \texttt{notifications.rendezvous.queue} ; vérifier que \emph{Ready} est supérieur à zéro.
+  \item Redémarrer \texttt{notification-service}.
+  \item Vérifier que le message en attente est consommé et que le journal de notification
+  est créé. La valeur \emph{Ready} revient à zéro après traitement.
+\end{enumerate}
+
+\section{Tests automatisés et résultats à présenter}
+\begin{longtable}{>{\raggedright\arraybackslash}p{.29\linewidth}
+                  >{\raggedright\arraybackslash}p{.43\linewidth}
+                  >{\raggedright\arraybackslash}p{.20\linewidth}}
+\toprule
+\textbf{Fichier de test} & \textbf{Ce qu'il vérifie} & \textbf{Commande}\\
+\midrule
+\endhead
+\fichier{rdv-service/src/test/java/com/unitech/rdv\_service/service/RendezVousServiceTest.java}
+& Patient inactif $\rightarrow$ 422 ; patient ou créneau introuvable $\rightarrow$ 404 ;
+créneau déjà pris ou violation unique simulée $\rightarrow$ 409 ; patient interdit pour le compte courant.
+& \texttt{cd rdv-service \&\& mvn test}\\
+\fichier{patient-service/src/test/java/com/unitech/patient\_service/service/PatientServiceTest.java}
+& Le mot de passe patient est haché avant stockage ; le bon mot de passe authentifie et un mauvais est refusé.
+& \texttt{cd patient-service \&\& mvn test}\\
+\fichier{praticien-service/src/test/java/com/unitech/praticien\_service/service/PraticienServiceTest.java}
+& Même vérification du stockage BCrypt et de l'authentification pour le compte praticien.
+& \texttt{cd praticien-service \&\& mvn test}\\
+\fichier{notification-service/src/test/java/com/unitech/notification\_service/service/NotificationServiceTest.java}
+& Un événement rejoué ne renvoie pas une deuxième notification ; échec du push n'empêche pas le courriel ;
+événement sans identifiant ignoré.
+& \texttt{cd notification-service \&\& mvn test}\\
+\fichier{gateway-service/src/test/java/com/unitech/gateway\_service/security/AccessPolicyTest.java}
+& Patient limité à ses données ; notifications réservées au secrétariat ; règles de consultation et écriture par rôle.
+& \texttt{cd gateway-service \&\& mvn test}\\
+\fichier{gateway-service/src/test/java/com/unitech/gateway\_service/security/JwtServiceTest.java}
+& Jeton valide, signature erronée, expiration, texte invalide et secret trop court.
+& \texttt{cd gateway-service \&\& mvn test}\\
+\fichier{gateway-service/src/test/java/com/unitech/gateway\_service/security/FixedWindowRateLimiterTest.java}
+& Quota atteint, temps d'attente et réautorisation après la fenêtre.
+& \texttt{cd gateway-service \&\& mvn test}\\
+\bottomrule
+\end{longtable}
+
+\textbf{À préciser :} les tests présents sont des tests unitaires avec dépendances simulées
+pour les règles métier. Le test de concurrence distribué et l'interruption de Notifications
+sont des scénarios d'intégration/démonstration manuelle, pas des tests automatisés du dépôt.
+Pour exécuter les modules concernés :
+\begin{lstlisting}[language=bash]
+cd patient-service && mvn test
+cd ../praticien-service && mvn test
+cd ../rdv-service && mvn test
+cd ../notification-service && mvn test
+cd ../gateway-service && mvn test
+\end{lstlisting}
+
+\section{Sécurité et limites à connaître}
+\begin{itemize}
+  \item \textbf{Authentification :} le contrôleur
+  \fichier{gateway-service/src/main/java/com/unitech/gateway\_service/security/AuthController.java}
+  vérifie les comptes de démonstration (secrétariat et patients initiaux) configurés dans
+  \fichier{gateway-service/src/main/resources/application.properties}, ou contacte Patients/Praticiens
+  via Eureka pour authentifier les comptes créés. Les services stockent le hash BCrypt, jamais le mot de passe.
+  Le compte d'exemple secrétariat est \texttt{secretariat/secret123} ; les comptes patients initiaux
+  sont \texttt{patient1/patient123} et \texttt{patient2/patient123}.
+  \item \textbf{JWT :} la passerelle délivre et vérifie les jetons ; les routes protégées
+  renvoient 401 sans jeton valide et 403 en cas d'accès interdit. La clé de développement
+  doit être remplacée hors TP.
+  \item \textbf{Contrôle de propriété :} la passerelle vérifie les permissions par rôle ; les
+  praticiens ne peuvent consulter ou modifier que leurs propres créneaux et consulter leur propre
+  agenda. Rendez-vous revérifie le propriétaire lors de la lecture ou de l'annulation. Les en-têtes d'identité
+  sont imposés par la passerelle, et non fiables depuis le navigateur.
+  \item \textbf{Limite de débit :} \texttt{POST /rendez-vous} est limité par défaut à
+  10 requêtes par fenêtre de 60 secondes et par utilisateur. L'implémentation est une
+  fenêtre fixe en mémoire ; en production multi-instance, un stockage partagé tel que Redis
+  serait requis pour un quota global cohérent.
+  \item \textbf{Données fictives :} utiliser exclusivement les données du TP ; ne pas saisir
+  de données médicales réelles.
+  \item \textbf{Notifications réelles :} par défaut \texttt{FCM\_ENABLED=false}.
+  Un envoi réel nécessite un fichier de compte de service et un jeton de terminal de test,
+  configurés par variables d'environnement ; ne jamais versionner la clé privée.
+\end{itemize}
+
+\section{Déroulement conseillé de l'oral}
+\begin{longtable}{>{\raggedright\arraybackslash}p{.15\linewidth}
+                  >{\raggedright\arraybackslash}p{.27\linewidth}
+                  >{\raggedright\arraybackslash}p{.49\linewidth}}
+\toprule
+\textbf{Temps} & \textbf{Partie} & \textbf{À expliquer / montrer}\\
+\midrule
+\endhead
+0:00--0:45 & Besoin & Expliquer pourquoi le monolithe doit évoluer et rappeler que les données de démonstration sont fictives.\\
+0:45--2:00 & Architecture & Présenter les frontières métier, les bases, Eureka, Gateway, RabbitMQ et Angular à partir du schéma.\\
+2:00--3:00 & Comptes et profils & Créer un compte patient/praticien, se connecter avec son rôle et montrer « Mon profil ».\\
+3:00--4:00 & Fonctionnement & Tracer une réservation : Angular, Gateway, validation, appels Patients/Praticiens, écriture et événement.\\
+4:00--5:00 & Démo A & Réserver, ouvrir le tableau de bord, puis vérifier le journal et les logs Notifications.\\
+5:00--6:15 & Démo B & Deux demandes concurrentes, 201/409, annulation et nouvelle réservation.\\
+6:15--7:15 & Démo C & Arrêter Notifications, laisser le message en attente, redémarrer et vérifier son traitement.\\
+7:15--8:30 & Tests et recul & Citer les tests unitaires, les limites transactionnelles de RabbitMQ et les pistes d'amélioration.\\
+\bottomrule
+\end{longtable}
+
+\subsection*{Conclusion orale possible}
+\begin{quote}
+« Nous avons séparé les responsabilités et les données, puis utilisé REST là où
+l'appelant a besoin d'une réponse immédiate, et RabbitMQ pour le traitement des
+notifications. La règle anti-double-réservation est garantie par la base partagée,
+ce qui reste valable en présence de plusieurs instances Rendez-vous. Les scénarios
+montrent aussi qu'une file durable absorbe l'arrêt du consommateur. Pour aller vers
+la production, nous renforcerions notamment la publication avec un transactional
+outbox, la gestion des secrets, et le limiteur de débit distribué. »
+\end{quote}
+
+\section{Fichiers à ouvrir pendant les questions}
+\begin{itemize}
+  \item \textbf{Routage et sécurité :}
+  \fichier{gateway-service/src/main/java/com/unitech/gateway\_service/config/GatewayRoutesConfig.java},
+  \fichier{gateway-service/src/main/java/com/unitech/gateway\_service/security/AuthController.java},
+  \fichier{gateway-service/src/main/java/com/unitech/gateway\_service/config/AuthClientConfig.java},
+  \fichier{.../security/JwtAuthFilter.java},
+  \fichier{.../security/AccessPolicy.java},
+  \fichier{.../security/RateLimitFilter.java}.
+  \item \textbf{Règle de réservation :}
+  \fichier{rdv-service/src/main/java/com/unitech/rdv\_service/service/RendezVousService.java},
+  \fichier{.../service/RendezVousWriter.java},
+  \fichier{.../model/RendezVous.java}.
+  \item \textbf{Appels REST sortants :}
+  \fichier{rdv-service/src/main/java/com/unitech/rdv\_service/client/PatientClient.java},
+  \fichier{.../client/PraticienClient.java},
+  \fichier{composite-service/src/main/java/com/unitech/composite\_service/service/DashboardService.java}.
+  \item \textbf{Événement et idempotence :}
+  \fichier{rdv-service/src/main/java/com/unitech/rdv\_service/event/RendezVousEventPublisher.java},
+  \fichier{notification-service/src/main/java/com/unitech/notification\_service/consumer/RendezVousEventConsumer.java},
+  \fichier{.../service/NotificationService.java}.
+  \item \textbf{Client web :}
+  \fichier{frontend-angular/src/app/services/api.service.ts},
+  \fichier{frontend-angular/src/app/services/auth.interceptor.ts},
+  \fichier{frontend-angular/src/app/profile/profile.component.ts},
+  \fichier{frontend-angular/src/app/professional-space/professional-space.component.ts},
+  \fichier{frontend-angular/src/app/patient-space/patient-space.component.ts},
+  \fichier{frontend-angular/src/app/secretariat/secretariat.component.ts}.
+  \item \textbf{Création et vérification des comptes :}
+  \fichier{patient-service/src/main/java/com/unitech/patient\_service/dto/PatientCreateRequest.java},
+  \fichier{patient-service/src/main/java/com/unitech/patient\_service/controller/InternalAuthController.java},
+  \fichier{patient-service/src/main/java/com/unitech/patient\_service/service/PatientService.java},
+  \fichier{praticien-service/src/main/java/com/unitech/praticien\_service/dto/PraticienCreateRequest.java},
+  \fichier{praticien-service/src/main/java/com/unitech/praticien\_service/controller/InternalAuthController.java},
+  \fichier{praticien-service/src/main/java/com/unitech/praticien\_service/service/PraticienService.java}.
+  \item \textbf{Démarrage et données :}
+  \fichier{README.md}, \fichier{docker-compose.yml},
+  \fichier{docker/mysql/init.sql}.
+\end{itemize}
+
+\section*{Compilation de ce document}
+\addcontentsline{toc}{section}{Compilation de ce document}
+Depuis la racine du projet, compiler deux fois pour mettre à jour la table des matières :
+\begin{lstlisting}[language=bash]
+pdflatex -interaction=nonstopmode docs/guide-presentation.tex
+pdflatex -interaction=nonstopmode docs/guide-presentation.tex
+\end{lstlisting}
+Le fichier PDF résultant sera \fichier{guide-presentation.pdf} dans le répertoire courant.
+Le document source est autonome ; il utilise les paquets LaTeX standards \texttt{babel},
+\texttt{tikz}, \texttt{listings} et \texttt{hyperref}.
+
+\end{document}

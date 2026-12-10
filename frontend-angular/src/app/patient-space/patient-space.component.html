@@ -1,0 +1,82 @@
+<div class="page-heading">
+  <h1>Votre espace santé</h1>
+  <p>Consultez vos rendez-vous et gérez votre suivi en quelques clics.</p>
+</div>
+
+<div class="alert success" *ngIf="message">{{ message }}</div>
+<div class="alert error" *ngIf="erreur">{{ erreur }}</div>
+
+<ng-container *ngIf="dashboard">
+  <div class="alert warning" *ngFor="let a of dashboard.avertissements">{{ a }}</div>
+
+  <div class="card profile-card">
+    <h2>Bonjour {{ dashboard.patient.prenom }} {{ dashboard.patient.nom }}</h2>
+    <p class="muted">
+      Né(e) le {{ dashboard.patient.dateNaissance }} · {{ dashboard.patient.telephone }} · {{ dashboard.patient.email }}
+      · <span class="badge" [class.ok]="dashboard.patient.statut === 'ACTIF'" [class.ko]="dashboard.patient.statut === 'INACTIF'">{{ dashboard.patient.statut }}</span>
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>Mes prochains rendez-vous</h3>
+    <table>
+      <thead><tr><th>Date</th><th>Heure</th><th>Praticien</th><th>Site</th><th></th></tr></thead>
+      <tbody>
+        <tr *ngFor="let d of dashboard.prochainsRendezVous">
+          <td>{{ d.rendezVous.date }}</td>
+          <td>{{ d.rendezVous.heure | slice:0:5 }}</td>
+          <td>{{ d.rendezVous.praticienNom }} <span class="badge" *ngIf="d.praticien">{{ d.praticien.specialite }}</span></td>
+          <td>{{ d.praticien ? d.praticien.site : '—' }}</td>
+          <td><button class="danger small" (click)="annuler(d)">Annuler</button></td>
+        </tr>
+        <tr *ngIf="dashboard.prochainsRendezVous.length === 0"><td colspan="5" class="muted">Aucun rendez-vous à venir.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</ng-container>
+
+<div class="card">
+  <h3>Prendre un rendez-vous</h3>
+  <div class="row">
+    <div class="form-group">
+      <label for="creneau">Créneau disponible</label>
+      <select id="creneau" [(ngModel)]="creneauChoisi">
+        <option [ngValue]="null">— choisir —</option>
+        <option *ngFor="let d of creneauxLibres" [ngValue]="d.creneauId">
+          {{ d.date }} {{ d.heure | slice:0:5 }} — {{ d.praticien?.prenom }} {{ d.praticien?.nom }} ({{ d.praticien?.specialite }})
+        </option>
+      </select>
+    </div>
+    <div class="form-group"><button (click)="reserver()" [disabled]="creneauChoisi === null">Réserver</button></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Historique de mes rendez-vous</h3>
+  <div class="row">
+    <div class="form-group"><label for="du">Du</label><input id="du" type="date" [(ngModel)]="filtre.du" /></div>
+    <div class="form-group"><label for="au">Au</label><input id="au" type="date" [(ngModel)]="filtre.au" /></div>
+    <div class="form-group">
+      <label for="statut">Statut</label>
+      <select id="statut" [(ngModel)]="filtre.statut">
+        <option value="">Tous</option>
+        <option value="CONFIRME">Confirmés</option>
+        <option value="ANNULE">Annulés</option>
+      </select>
+    </div>
+    <div class="form-group"><button (click)="chargerHistorique()">Afficher</button></div>
+  </div>
+  <ng-container *ngIf="historique">
+    <p class="hint">{{ historique.total }} rendez-vous trouvé(s).</p>
+    <table>
+      <thead><tr><th>N°</th><th>Date</th><th>Heure</th><th>Praticien</th><th>Statut</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let h of historique.rendezVous">
+          <td>{{ h.rendezVous.id }}</td><td>{{ h.rendezVous.date }}</td><td>{{ h.rendezVous.heure | slice:0:5 }}</td>
+          <td>{{ h.rendezVous.praticienNom }}</td>
+          <td><span class="badge" [class.ok]="h.rendezVous.statut === 'CONFIRME'" [class.ko]="h.rendezVous.statut === 'ANNULE'">{{ h.rendezVous.statut }}</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </ng-container>
+</div>
